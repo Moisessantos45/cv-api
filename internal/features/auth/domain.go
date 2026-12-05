@@ -27,7 +27,6 @@ type AuthRepository interface {
 	UpdateEmailConfirm(userId uint64) error
 	UpdatePassword(userId uint64, newPassword string) error
 	SetTwoFactor(userId uint64, enabled bool, secret string) error
-	ChangeCompletProfile(userId uint64, complete bool) error
 }
 
 type AuthService interface {
@@ -42,8 +41,6 @@ type AuthService interface {
 	SendPasswordReset(ctx context.Context, email string) error
 	ResetPassword(userId uint64, newPassword string) error
 	UpdatePassword(userId uint64, currentPassword string, newPassword string) error
-	UpdateCompletProfile(userId uint64) error
-	ChangeCompletProfile(userId uint64, complete bool) error
 	EnableTWOFA(userId uint64) (string, string, error)
 	VerifyTOTP(userId uint64, code string) (bool, error)
 	DisableTWOFA(userId uint64) error

@@ -15,7 +15,7 @@ type ProfileBasic struct {
 }
 
 type ProfileRepository interface {
-	WithTransaction(fn func(repo *PostgresRepository) error) error
+	WithTransaction(ctx context.Context, fn func(repo *PostgresRepository) error) error
 	GetAll(ctx context.Context, offset int, limit int, all bool) ([]models.Profile, int64, error)
 	GetAllRecents(ctx context.Context, max int) ([]models.Profile, error)
 	GetByID(ctx context.Context, id uint64) (*models.Profile, error)
@@ -24,6 +24,7 @@ type ProfileRepository interface {
 	ExistsById(ctx context.Context, id uint64) (bool, error)
 	Create(ctx context.Context, data *models.Profile) error
 	Update(ctx context.Context, id uint64, data *models.Profile) error
+	ChangeCompletedProfile(ctx context.Context, authID uint64, complete bool) error
 }
 
 type ProfileService interface {

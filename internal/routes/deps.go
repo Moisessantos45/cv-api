@@ -33,7 +33,7 @@ func Init() {
 	authUc = auth.NewAuthUseCase(aRp, rd, maker)
 
 	uRp := profile.NewPostgresRepository(db.DB)
-	profileUC = profile.NewProfileUseCase(uRp, authUc, cache)
+	profileUC = profile.NewProfileUseCase(uRp, cache)
 
 	pRp := project.NewPostgresRepository(db.DB)
 	projectUC = project.NewProjectService(pRp, cache)

@@ -2,7 +2,6 @@ package profile
 
 import (
 	"context"
-	"cv_api/internal/features/auth"
 	"cv_api/internal/models"
 	"cv_api/internal/shared/service"
 	"cv_api/internal/shared/templates"
@@ -13,18 +12,16 @@ import (
 )
 
 type ProfileUseCase struct {
-	repo   ProfileRepository
-	ucAuth auth.AuthService
-	cache  *service.CacheService
+	repo  ProfileRepository
+	cache *service.CacheService
 }
 
 const profilesCacheKey = "profiles:all"
 
-func NewProfileUseCase(repo ProfileRepository, ucAuth auth.AuthService, cache *service.CacheService) ProfileService {
+func NewProfileUseCase(repo ProfileRepository, cache *service.CacheService) ProfileService {
 	return &ProfileUseCase{
-		repo:   repo,
-		ucAuth: ucAuth,
-		cache:  cache,
+		repo:  repo,
+		cache: cache,
 	}
 }
 
@@ -103,17 +100,16 @@ func (s *ProfileUseCase) Create(ctx context.Context, authID uint64, data *models
 		return err
 	}
 
-	err = s.repo.WithTransaction(func(repo *PostgresRepository) error {
-		if err := s.repo.Create(ctx, validatedProfile); err != nil {
+	err = s.repo.WithTransaction(ctx, func(repo *PostgresRepository) error {
+		if err := repo.Create(ctx, validatedProfile); err != nil {
 			return err
 		}
 
-		if err := s.ucAuth.ChangeCompletProfile(authID, true); err != nil {
+		if err := repo.ChangeCompletedProfile(ctx, authID, true); err != nil {
 			return err
 		}
 
 		return nil
-
 	})
 
 	if err != nil {

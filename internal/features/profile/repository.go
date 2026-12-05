@@ -3,6 +3,7 @@ package profile
 import (
 	"context"
 	"cv_api/internal/models"
+	"cv_api/internal/shared/helper"
 
 	"gorm.io/gorm"
 )
@@ -17,8 +18,8 @@ func NewPostgresRepository(db *gorm.DB) ProfileRepository {
 	}
 }
 
-func (r *PostgresRepository) WithTransaction(fn func(repo *PostgresRepository) error) error {
-	return r.db.Transaction(func(tx *gorm.DB) error {
+func (r *PostgresRepository) WithTransaction(ctx context.Context, fn func(repo *PostgresRepository) error) error {
+	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		txRepo := &PostgresRepository{db: tx}
 		return fn(txRepo)
 	})
@@ -120,11 +121,7 @@ func (r *PostgresRepository) ExistsById(ctx context.Context, id uint64) (bool, e
 
 func (r *PostgresRepository) Create(ctx context.Context, data *models.Profile) error {
 	if err := r.db.WithContext(ctx).Create(data).Error; err != nil {
-		if err == gorm.ErrRecordNotFound {
-			return nil
-		}
-
-		return err
+		return helper.TranslateDBError(err)
 	}
 	return nil
 }
@@ -139,4 +136,12 @@ func (r *PostgresRepository) Update(ctx context.Context, id uint64, data *models
 	}
 
 	return nil
+}
+
+func (r *PostgresRepository) ChangeCompletedProfile(ctx context.Context, authID uint64, complete bool) error {
+	err := r.db.WithContext(ctx).
+		Model(&models.Auth{}).
+		Where("id = ?", authID).
+		Update("full_profile", complete).Error
+	return helper.TranslateDBError(err)
 }
