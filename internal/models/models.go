@@ -36,7 +36,7 @@ type Profile struct {
 	SocialLinks  JSONLinkSocial `gorm:"type:jsonb;default:'[]'" json:"social_links"`
 	Description  string         `gorm:"type:text" json:"description"`
 
-	AuthID    uint64         `gorm:"unique;not null" json:"auth_id"`
+	AuthID    uint64         `gorm:"uniqueIndex;not null" json:"auth_id"`
 	CreatedAt time.Time      `json:"created_at" gorm:"autoCreateTime"`
 	UpdatedAt time.Time      `json:"updated_at" gorm:"autoUpdateTime"`
 	DeletedAt gorm.DeletedAt `gorm:"index" json:"-"`
