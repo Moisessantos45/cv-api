@@ -15,35 +15,35 @@ type UserBasic struct {
 }
 
 type AuthRepository interface {
-	Register(user *models.Auth) error
-	GetByEmail(email string) (*models.Auth, error)
-	ExistsByEmail(email string) (bool, error)
-	CountUsers() (int64, error)
-	GetActiveUserByEmail(email string) (*models.Auth, error)
-	GetByID(userId uint64) (*models.Auth, error)
-	GetBasicByID(userId uint64) (*UserBasic, error)
-	GetBasicByEmail(email string) (*UserBasic, error)
+	Register(ctx context.Context, user *models.Auth) error
+	GetByEmail(ctx context.Context, email string) (*models.Auth, error)
+	ExistsByEmail(ctx context.Context, email string) (bool, error)
+	CountUsers(ctx context.Context) (int64, error)
+	GetActiveUserByEmail(ctx context.Context, email string) (*models.Auth, error)
+	GetByID(ctx context.Context, userId uint64) (*models.Auth, error)
+	GetBasicByID(ctx context.Context, userId uint64) (*UserBasic, error)
+	GetBasicByEmail(ctx context.Context, email string) (*UserBasic, error)
 
-	UpdateEmailConfirm(userId uint64) error
-	UpdatePassword(userId uint64, newPassword string) error
-	SetTwoFactor(userId uint64, enabled bool, secret string) error
+	UpdateEmailConfirm(ctx context.Context, userId uint64) error
+	UpdatePassword(ctx context.Context, userId uint64, newPassword string) error
+	SetTwoFactor(ctx context.Context, userId uint64, enabled bool, secret string) error
 }
 
 type AuthService interface {
 	Register(ctx context.Context, email string, password string) error
 	Login(ctx context.Context, email string, password string) (*models.Auth, string, error)
-	GetSession(userId uint64) (*models.Auth, error)
+	GetSession(ctx context.Context, userId uint64) (*models.Auth, error)
 	RefreshToken(ctx context.Context, token string) (string, error)
-	VerifyEmail(email string) error
-	ExistsByEmail(email string) (bool, error)
+	VerifyEmail(ctx context.Context, email string) error
+	ExistsByEmail(ctx context.Context, email string) (bool, error)
 	ForwardEmailVerification(ctx context.Context, email string) error
 	ConfirmAccount(ctx context.Context, userId uint64, token string) error
 	SendPasswordReset(ctx context.Context, email string) error
-	ResetPassword(userId uint64, newPassword string) error
-	UpdatePassword(userId uint64, currentPassword string, newPassword string) error
-	EnableTWOFA(userId uint64) (string, string, error)
-	VerifyTOTP(userId uint64, code string) (bool, error)
-	DisableTWOFA(userId uint64) error
+	ResetPassword(ctx context.Context, userId uint64, newPassword string) error
+	UpdatePassword(ctx context.Context, userId uint64, currentPassword string, newPassword string) error
+	EnableTWOFA(ctx context.Context, userId uint64) (string, string, error)
+	VerifyTOTP(ctx context.Context, userId uint64, code string) (bool, error)
+	DisableTWOFA(ctx context.Context, userId uint64) error
 	Verify2FALogin(ctx context.Context, sessionID string, code string) (*models.Auth, string, error)
 	Logout(ctx context.Context, token string) error
 }
