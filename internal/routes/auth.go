@@ -13,7 +13,7 @@ import (
 func AuthRoutes(rg *gin.RouterGroup) {
 	s := authUc
 	h := auth.NewAuthHandler(s)
-	strict := middleware.RateLimiterRedis(config.Rdb, "auth", rate.Every(time.Minute/10), 5)
+	strict := middleware.RateLimiterRedis(config.Rdb, "auth", rate.Every(time.Minute/5), 5)
 
 	public := rg.Group("")
 	public.Use(idempotencyMiddleware())

@@ -71,24 +71,29 @@ func main() {
 	log.Printf("HOST_URL_PROD: %s", HOST_URL_PROD)
 	log.Printf("HOST_URL_PROD_WWW: %s", HOST_URL_PROD_WWW)
 
+	env := strings.TrimSpace(os.Getenv("GO_ENV"))
+	isProd := env == "prod" || env == "production"
+
 	gin.SetMode(gin.ReleaseMode)
-	r := gin.Default()
+	r := gin.New()
 
 	r.Use(middleware.RequestIDMiddleware())
-	r.Use(gin.Logger(), middleware.SafeRecovery())
+	r.Use(middleware.SlogLogger(isProd), middleware.SafeRecovery())
 	r.HandleMethodNotAllowed = true
 	r.NoRoute(middleware.NotFound)
 	r.NoMethod(middleware.MethodNotAllowed)
-	if strings.TrimSpace(os.Getenv("GO_ENV")) == "prod" {
+	if isProd {
 		_ = r.SetTrustedProxies([]string{"127.0.0.1", "::1"})
 	} else {
 		_ = r.SetTrustedProxies(nil)
 	}
 
-	r.Use(gzip.Gzip(gzip.DefaultCompression,
-		gzip.WithExcludedPaths([]string{"/health", "/api/test"}),
-		gzip.WithExcludedExtensions([]string{".png", ".gif", ".jpeg", ".jpg", ".webp", ".zip", ".gz"}),
-	))
+	if !isProd || os.Getenv("ENABLE_GIN_GZIP") == "true" {
+		r.Use(gzip.Gzip(gzip.DefaultCompression,
+			gzip.WithExcludedPaths([]string{"/health", "/ready", "/api/test"}),
+			gzip.WithExcludedExtensions([]string{".png", ".gif", ".jpeg", ".jpg", ".webp", ".zip", ".gz"}),
+		))
+	}
 	r.Use(ginhelmet.Default())
 	r.Use(ginhelmet.Referrer())
 
@@ -102,14 +107,11 @@ func main() {
 	}))
 
 	middleware.StartCleanup()
-	// 5 req/seg (300/min) con burst 50, compartido entre instancias vía Redis
-	r.Use(middleware.RateLimiterRedis(config.Rdb, "global", rate.Limit(5), 50))
+	r.Use(middleware.RateLimiterRedis(config.Rdb, "global", rate.Limit(25), 80))
 
-	// Solo application/json y multipart/form-data, con límites de tamaño y validación de JSON
 	r.MaxMultipartMemory = 8 << 20
 	r.Use(middleware.RequestGuard(middleware.DefaultGuardConfig))
 
-	// Los errores de validación usan los nombres del tag json (p. ej. first_name)
 	helper.RegisterJSONTagName()
 
 	routes.Init()
@@ -139,6 +141,31 @@ func main() {
 
 	r.GET("/health", func(c *gin.Context) {
 		c.JSON(200, gin.H{"status": "ok"})
+	})
+
+	r.GET("/ready", func(c *gin.Context) {
+		ctx, cancel := context.WithTimeout(c.Request.Context(), time.Second)
+		defer cancel()
+
+		sqlDB, err := db.GetSQLDB()
+		if err != nil {
+			c.JSON(http.StatusServiceUnavailable, gin.H{"status": "unavailable", "db": "error"})
+			return
+		}
+		if err := sqlDB.PingContext(ctx); err != nil {
+			c.JSON(http.StatusServiceUnavailable, gin.H{"status": "unavailable", "db": "error"})
+			return
+		}
+		if config.Rdb == nil {
+			c.JSON(http.StatusServiceUnavailable, gin.H{"status": "unavailable", "redis": "error"})
+			return
+		}
+		if err := config.Rdb.Ping(ctx).Err(); err != nil {
+			c.JSON(http.StatusServiceUnavailable, gin.H{"status": "unavailable", "redis": "error"})
+			return
+		}
+
+		c.JSON(http.StatusOK, gin.H{"status": "ready"})
 	})
 
 	log.Println("Server starting on :4100...")

@@ -12,14 +12,17 @@ import (
 	"github.com/redis/go-redis/v9"
 )
 
-const idempotencyTTL = 5 * time.Minute
+const (
+	idempotencyTTL        = 5 * time.Minute
+	idempotencyLockTTL    = 30 * time.Second
+	idempotencyRedisLimit = 300 * time.Millisecond
+)
 
 type cachedResponse struct {
 	StatusCode int             `json:"status_code"`
 	Body       json.RawMessage `json:"body"`
 }
 
-// bodyWriter wraps gin.ResponseWriter to capture the response body
 type bodyWriter struct {
 	gin.ResponseWriter
 	body   *bytes.Buffer
@@ -54,14 +57,17 @@ func (w *bodyWriter) WriteHeaderNow() {
 	w.ResponseWriter.WriteHeaderNow()
 }
 
-// WriteString writes a string to the response (used by c.String internally)
 func (w *bodyWriter) WriteString(s string) (int, error) {
 	return w.Write([]byte(s))
 }
 
 func IdempotencyMiddleware(rd *redis.Client) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		// Solo aplica a métodos que crean/modifican recursos
+		if rd == nil {
+			c.Next()
+			return
+		}
+
 		if c.Request.Method != http.MethodPost &&
 			c.Request.Method != http.MethodPut &&
 			c.Request.Method != http.MethodPatch {
@@ -75,58 +81,78 @@ func IdempotencyMiddleware(rd *redis.Client) gin.HandlerFunc {
 			return
 		}
 
-		ctx := context.Background()
-		redisKey := fmt.Sprintf("idemp:%s", key)
-
-		// Verificar si ya existe
-		val, err := rd.Get(ctx, redisKey).Result()
-		if err == nil {
-			// Key existe — verificar si tiene contenido real
-			var cached cachedResponse
-			if json.Unmarshal([]byte(val), &cached) == nil && cached.StatusCode > 0 {
-				// Ya procesado, retornar respuesta cacheada directo al cliente
-				c.Header("Content-Type", "application/json")
-				c.Header("X-Idempotency-Replayed", "true")
-				c.Writer.WriteHeader(cached.StatusCode)
-				c.Writer.Write(cached.Body)
-				c.Abort()
-				return
+		userID := "anon"
+		if v, ok := c.Get("userID"); ok {
+			if s := fmt.Sprint(v); s != "" {
+				userID = s
 			}
-			// Key existe pero está "processing" — otro request en curso
+		}
+
+		redisKey := fmt.Sprintf("idemp:%s:%s:%s:%s", c.Request.Method, c.FullPath(), userID, key)
+
+		ctx, cancel := context.WithTimeout(c.Request.Context(), idempotencyRedisLimit)
+		acquired, err := rd.SetNX(ctx, redisKey, `{"status_code":0}`, idempotencyLockTTL).Result()
+		cancel()
+
+		if err != nil {
+			c.Next()
+			return
+		}
+
+		if !acquired {
+			ctx2, cancel2 := context.WithTimeout(c.Request.Context(), idempotencyRedisLimit)
+			val, getErr := rd.Get(ctx2, redisKey).Result()
+			cancel2()
+			if getErr == nil {
+				var cached cachedResponse
+				if json.Unmarshal([]byte(val), &cached) == nil && cached.StatusCode > 0 {
+					c.Header("Content-Type", "application/json")
+					c.Header("X-Idempotency-Replayed", "true")
+					c.Data(cached.StatusCode, "application/json", cached.Body)
+					c.Abort()
+					return
+				}
+			}
 			c.AbortWithStatusJSON(http.StatusConflict, gin.H{"message": "Request ya en proceso"})
 			return
 		}
 
-		// Marcar como "processing" con TTL corto por si el handler falla
-		rd.Set(ctx, redisKey, `{"status_code":0}`, 30*time.Second)
-
-		// Wrap response writer para capturar la respuesta
 		bw := &bodyWriter{
 			ResponseWriter: c.Writer,
-			body:           bytes.NewBufferString(""),
+			body:           bytes.NewBuffer(nil),
 			status:         0,
 		}
 		c.Writer = bw
 
 		c.Next()
 
-		// Después del handler: cachear o limpiar
 		finalStatus := bw.status
 		if finalStatus == 0 {
 			finalStatus = http.StatusOK
 		}
 
+		postCtx, postCancel := context.WithTimeout(context.WithoutCancel(c.Request.Context()), idempotencyRedisLimit)
+		defer postCancel()
+
 		if finalStatus >= 200 && finalStatus < 400 {
-			// Éxito — cachear la respuesta
-			cached := cachedResponse{
-				StatusCode: finalStatus,
-				Body:       json.RawMessage(bw.body.Bytes()),
+			rawBody := bw.body.Bytes()
+			if len(rawBody) == 0 {
+				rawBody = []byte("null")
 			}
-			data, _ := json.Marshal(cached)
-			rd.Set(ctx, redisKey, string(data), idempotencyTTL)
-		} else {
-			// Error del handler — eliminar key para permitir reintento
-			rd.Del(ctx, redisKey)
+			if json.Valid(rawBody) {
+				cached := cachedResponse{
+					StatusCode: finalStatus,
+					Body:       json.RawMessage(rawBody),
+				}
+				if data, marshalErr := json.Marshal(cached); marshalErr == nil {
+					rd.Set(postCtx, redisKey, data, idempotencyTTL)
+					return
+				}
+			}
+			rd.Del(postCtx, redisKey)
+			return
 		}
+
+		rd.Del(postCtx, redisKey)
 	}
 }
